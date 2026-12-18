@@ -4,6 +4,8 @@ __pycache__/
 *.pyo
 *.pyd
 .venv/
+.env
+ImovelCalc_Train/data/
 
 # Node / React
 node_modules/

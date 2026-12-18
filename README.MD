@@ -1,349 +1,207 @@
-# Real Estate Price Calculator (Machine Learning)
+# ImovelCalc
 
-This project is a real estate price calculator based on Machine Learning, developed to demonstrate practical knowledge in Machine Learning, backend development with FastAPI, and frontend development with React.
+Aplicação demonstrativa de ponta a ponta para estimar preços de imóveis: uma
+interface em React, uma API em FastAPI e uma rede neural treinada com dados
+históricos de Ames, Iowa.
 
-The main focus of the project is the Machine Learning pipeline, system architecture, and full stack integration between model, API, and user interface, rather than producing real-world property valuations.
+> **Importante:** esta é uma demonstração educacional, não uma avaliação
+> imobiliária. O modelo reflete um mercado e um período específicos; não use o
+> resultado para compra, venda, financiamento ou decisões financeiras.
+
+## Apresentação
+
+![Captura da interface do ImovelCalc mostrando o formulário e uma estimativa de imóvel](docs/images/imovelcalc-preview.png)
+
+## Conteúdo
+
+- [Como iniciar (Windows)](#como-iniciar-windows)
+- [Como executar o treinamento](#como-executar-o-treinamento)
+- [Como a estimativa funciona](#como-a-estimativa-funciona)
+- [API](#api)
+- [Segurança e limitações](#segurança-e-limitações)
+- [Estrutura do projeto](#estrutura-do-projeto)
+
+## Como iniciar (Windows)
+
+### Pré-requisitos
+
+- Python 3.11
+- Node.js 20.19+ ou 22.12+
+- npm
+
+O modelo e os scalers treinados já estão incluídos em
+`ImovelCalc_back/models/ml_models`. Não é necessário baixar o dataset para
+iniciar a aplicação.
+
+### 1. Instale as dependências do backend
+
+Abra o PowerShell na pasta do projeto:
+
+```powershell
+cd ImovelCalc_back
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+Se o PowerShell bloquear a ativação do ambiente virtual, permita scripts apenas
+na sessão atual com
+`Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` e tente ativar
+novamente.
+
+### 2. Inicie a API
+
+Com o ambiente virtual ativo, ainda na pasta `ImovelCalc_back`:
+
+```powershell
+python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Deixe essa janela aberta. A API fica disponível em
+<http://127.0.0.1:8000>; a documentação interativa fica em
+<http://127.0.0.1:8000/docs>.
+
+### 3. Instale e inicie o frontend
+
+Abra uma **segunda** janela do PowerShell, na raiz do projeto:
+
+```powershell
+cd ImovelCalc_front
+npm install
+npm run dev
+```
+
+Abra o endereço mostrado pelo Vite, normalmente
+<http://localhost:5173>. O frontend usa `http://127.0.0.1:8000` como endereço
+padrão da API. Para usar outro endereço, defina `VITE_API_URL` antes de iniciar
+o Vite:
+
+```powershell
+$env:VITE_API_URL = "http://127.0.0.1:8000"
+npm run dev
+```
+
+### 4. Confira a aplicação
+
+1. Confirme que a API está ativa abrindo <http://127.0.0.1:8000>.
+2. Abra o frontend e preencha as características do imóvel.
+3. Clique em **Calcular estimativa**. A resposta é um valor numérico em dólares
+   americanos.
+
+### Se o frontend não conseguir acessar a API
+
+- Confira a janela do backend. A mensagem `Application startup complete` indica
+  que a API iniciou; erros de TensorFlow ou NumPy impedem a conexão.
+- Com o ambiente virtual do backend ativado e a API parada, atualize as
+  dependências a partir da pasta `ImovelCalc_back`:
+
+  ```powershell
+  pip install -r requirements.txt
+  ```
+
+- Inicie a API novamente e confirme que
+  <http://127.0.0.1:8000/> retorna uma mensagem JSON. Se o frontend estiver em
+  outra origem, configure `CORS_ALLOWED_ORIGINS` no processo da API com a
+  origem completa do frontend (por exemplo, `http://localhost:5173`).
+- O frontend usa `http://127.0.0.1:8000` por padrão. Se a API estiver em outro
+  endereço, configure `VITE_API_URL` antes de iniciar o Vite.
+
+## Como executar o treinamento
+
+O notebook usa o dataset **House Prices: Advanced Regression Techniques**,
+disponibilizado no Kaggle. É necessário aceitar os termos do dataset no Kaggle
+antes de baixar o arquivo. O CSV não é distribuído neste repositório.
+
+1. Baixe `train.csv` no Kaggle após aceitar os termos do dataset.
+2. No PowerShell, a partir da raiz do projeto, crie a pasta de dados e copie o
+   CSV para ela:
+
+   ```powershell
+   cd ImovelCalc_Train
+   New-Item -ItemType Directory -Force data
+   # Copie train.csv para .\data\train.csv antes de executar o notebook.
+   ```
+
+3. Ainda em `ImovelCalc_Train`, instale as dependências e abra o notebook:
+
+   ```powershell
+   py -3.11 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   pip install -r requirements.txt
+   jupyter notebook main.ipynb
+   ```
+
+4. Execute as células do notebook em ordem. Ao final, o modelo e os scalers são
+   salvos em `ImovelCalc_back/models/ml_models`. Reinicie a API para carregar
+   os novos artefatos.
+
+Os artefatos que já estão no repositório não foram retreinados durante esta
+revisão. Até executar o notebook com o dataset, a API continuará usando esses
+pesos existentes.
+
+O treinamento separa os dados em treino, validação e teste; ajusta os scalers
+somente com os dados de treino; usa a validação para early stopping; e reporta
+RMSE, MAE e R² no conjunto de teste. Os resultados podem variar conforme as
+versões das dependências e o dataset utilizado.
+
+## Como a estimativa funciona
+
+O notebook treina uma rede neural de regressão com Keras/TensorFlow. São usadas
+cinco variáveis do dataset:
+
+| Campo enviado à API | Significado | Unidade / valores |
+| --- | --- | --- |
+| `LotArea` | Área total do terreno | Pés quadrados (ft²) |
+| `OverallQual` | Qualidade geral de materiais e acabamento | 1 a 10 |
+| `OverallCond` | Estado geral de conservação | 1 a 9 |
+| `YearBuilt` | Ano de construção | 1800 até o próximo ano |
+| `GrLivArea` | Área habitável acima do solo | Pés quadrados (ft²) |
+
+O dataset representa imóveis de Ames, Iowa, em sua maioria vendidos entre 2006
+e 2010. O alvo é o preço de venda em dólares americanos. O modelo não considera
+localização detalhada, inflação nem condições atuais de outros mercados. As
+áreas **não** são metros quadrados.
+
+## API
+
+`GET /` verifica se a API está respondendo.
+
+`POST /calculateImovel` recebe os cinco campos da tabela acima e retorna o preço
+estimado como um número JSON, por exemplo:
+
+```json
+253487.42
+```
+
+Valores fora dos limites definidos são rejeitados com HTTP 422. A documentação
+OpenAPI está disponível em `/docs` enquanto o servidor estiver ativo.
+
+## Segurança e limitações
+
+- A API restringe origens CORS aos endereços locais do frontend por padrão.
+  Configure `CORS_ALLOWED_ORIGINS` com uma lista separada por vírgulas de
+  origens explícitas caso seja necessário usar outros endereços.
+- CORS é uma política aplicada por navegadores, não autenticação nem proteção
+  contra chamadas diretas à API. Este projeto não implementa autenticação,
+  limitação de requisições ou proteção de produção; não exponha o servidor à
+  internet sem adicionar essas proteções e HTTPS.
+- Os arquivos `scaler_X.pkl` e `scaler_y.pkl` são carregados com Joblib. Como
+  arquivos pickle podem executar código durante a desserialização, use apenas
+  artefatos confiáveis; não substitua esses arquivos por downloads não
+  verificados.
+- O repositório não inclui o CSV do Kaggle. A pasta de dados local é ignorada
+  pelo Git para evitar publicar o dataset acidentalmente.
+- A estimativa é experimental e pode ser imprecisa fora do contexto e do
+  período dos dados de treinamento.
+
+## Estrutura do projeto
+
+```text
+ImovelCalc_back/    API FastAPI, validação e artefatos do modelo
+ImovelCalc_front/   Interface React e Vite
+ImovelCalc_Train/   Notebook e dependências para treinamento
+```
 
 ---
-
-## Dataset
-
-The model was trained using the dataset **"House Prices: Advanced Regression Techniques"**, available on Kaggle.
-
-To access and download this dataset, it is required to have a Kaggle account and explicitly accept the dataset terms and conditions on the Kaggle platform.
-
-Dataset details:
-
-* Location: Ames, Iowa, United States
-* Time period: approximately 2006 to 2010
-* Source: Ames Assessor’s Office
-
-The predicted prices reflect housing market patterns specific to Ames, Iowa. The model should not be interpreted as a universal or real-world pricing solution for other regions.
-
----
-
-## Part 1 – Machine Learning (Training)
-
-The Machine Learning component was implemented using neural networks with Keras (TensorFlow).
-
-### Training pipeline
-
-* Selection of relevant numerical features
-* Feature normalization using StandardScaler
-* Target (price) normalization
-* Split into training and validation datasets
-* Model training with validation
-* Model evaluation
-* Persistence of the trained model and scalers
-
-### Model architecture
-
-* Fully connected neural network (Dense layers)
-* ReLU activation functions
-* Batch Normalization
-* Dropout layers
-* L2 regularization
-* Adam optimizer
-* Loss function: Mean Squared Error (MSE)
-
-### Evaluation
-
-The model was evaluated using standard regression metrics:
-
-* Root Mean Squared Error (RMSE)
-* Mean Absolute Error (MAE)
-* R² score
-
-Additional visual analysis included:
-
-* Actual vs predicted values
-* Residual analysis
-* Training and validation loss curves
-
-The final trained model and preprocessing scalers are saved to disk for later use by the backend.
-
----
-
-## Part 2 – Backend (FastAPI)
-
-The backend was developed using FastAPI and exposes the trained Machine Learning model through a REST API.
-
-### Backend responsibilities
-
-* Load the trained model only once at application startup
-* Load the feature and target scalers used during training
-* Receive property data via HTTP requests
-* Apply the same preprocessing pipeline used in training
-* Perform predictions
-* Inverse-transform the predicted value
-* Return the estimated price
-
-### Main endpoint
-
-POST /calculateImovel
-
-Expected response:
-
-{
-    253487.42
-}
-
----
-
-## Part 3 – Frontend (React)
-
-The frontend was developed using React and provides the user interface for interacting with the system.
-
-### Features
-
-* Form for entering property characteristics
-* Submission of data to the FastAPI backend
-* Display of the estimated property price
-* Numeric formatting using the United States locale
-
-Number formatting is handled on the frontend using the "en-US" locale with toLocaleString.
-
----
-
-## System flow
-
-The user fills out the form in the React frontend.
-The data is sent to the FastAPI backend.
-The backend normalizes the input data.
-The Keras model generates a prediction.
-The predicted value is inverse-transformed.
-The result is returned to the frontend and displayed to the user.
-
----
-
-## Project purpose
-
-This project was created for educational and demonstrative purposes, aiming to:
-
-* Demonstrate applied Machine Learning knowledge
-* Apply neural networks to a regression problem
-* Integrate a Machine Learning model into a REST API
-* Build a functional full stack application
-
-It is not intended to be used as a commercial or real-world property valuation tool.
-
----
-
-## Technologies used
-
-Backend and Machine Learning:
-
-* Python
-* TensorFlow / Keras
-* Scikit-learn
-* NumPy
-* Joblib
-* FastAPI
-
-Frontend:
-
-* JavaScript
-* React
-
-Other:
-
-* Kaggle dataset
-* REST API
-
----
-
-## Final notes
-
-The model learns patterns specific to the dataset used. For real-world deployment, it would be necessary to:
-
-* Use region-specific and up-to-date data
-* Include location-related features
-* Continuously retrain the model
-
----
-
-## Author
-Bruno Simon
-Full stack Machine Learning project developed for educational and technical demonstration purposes, focusing on neural networks, API integration, and frontend-backend communication.
----
-
-# pt-BR
-# Calculadora de Preços de Imóveis (Machine Learning)
-
-Este projeto é uma calculadora de preços de imóveis baseada em Machine Learning, desenvolvida com o objetivo de demonstrar conhecimentos práticos em Machine Learning, desenvolvimento backend com FastAPI e frontend com React.
-
-O foco principal do projeto é o pipeline de Machine Learning, a arquitetura do sistema e a integração full stack entre modelo, API e interface, e não a previsão de preços reais universais.
-
----
-
-## Dataset
-
-O modelo foi treinado utilizando o dataset **"House Prices: Advanced Regression Techniques"**, disponível no Kaggle.
-
-Para acessar e realizar o download deste dataset, é necessário possuir uma conta no Kaggle e aceitar explicitamente os termos e condições do dataset na plataforma.
-
-Detalhes do dataset:
-
-* Localização: Ames, Iowa, Estados Unidos
-* Período aproximado: 2006 a 2010
-* Fonte: Ames Assessor’s Office
-
-Os preços previstos refletem padrões específicos do mercado imobiliário da cidade de Ames, Iowa. O modelo não deve ser utilizado como referência real para outras regiões.
-
----
-
-## Parte 1 – Machine Learning (Treinamento)
-
-A etapa de Machine Learning foi desenvolvida utilizando redes neurais com Keras (TensorFlow).
-
-### Pipeline de treinamento
-
-* Seleção de variáveis numéricas relevantes
-* Normalização das variáveis de entrada com StandardScaler
-* Normalização do valor alvo (preço do imóvel)
-* Divisão do conjunto de dados em treino e validação
-* Treinamento com acompanhamento de validação
-* Avaliação do modelo com métricas de regressão
-* Salvamento automático do modelo treinado e dos scalers
-
-### Arquitetura do modelo
-
-* Rede neural totalmente conectada (camadas Dense)
-* Funções de ativação ReLU
-* Batch Normalization
-* Dropout para regularização
-* Regularização L2
-* Otimizador Adam
-* Função de perda: Mean Squared Error (MSE)
-
-### Avaliação
-
-O modelo é avaliado utilizando métricas clássicas de regressão:
-
-* RMSE (Root Mean Squared Error)
-* MAE (Mean Absolute Error)
-* R² (Coeficiente de determinação)
-
-Também são analisados:
-
-* Gráfico de valores reais versus previstos
-* Análise de resíduos
-* Curvas de loss de treino e validação
-
-### Persistência do modelo
-
-Após o treinamento, os artefatos são salvos automaticamente no diretório do backend:
-
-ImovelCalc_back/models/ml_models
-
-Arquivos gerados:
-
-* house_price_model.h5
-* scaler_X.pkl
-* scaler_y.pkl
-
-Esses arquivos são carregados diretamente pela API FastAPI para realizar previsões, sem necessidade de mover arquivos manualmente.
-
----
-
-## Parte 2 – Backend (FastAPI)
-
-O backend foi desenvolvido com FastAPI e é responsável por disponibilizar o modelo de Machine Learning através de uma API REST.
-
-### Responsabilidades do backend
-
-* Carregar o modelo treinado apenas uma vez na inicialização
-* Carregar os scalers utilizados no treinamento
-* Receber os dados do imóvel via requisições HTTP
-* Aplicar o mesmo pipeline de normalização do treino
-* Executar a predição
-* Desnormalizar o valor previsto
-* Retornar o preço estimado
-
-### Endpoint principal
-
-POST /calculateImovel
-
-Resposta esperada:
-
-{
-    253487.42
-}
-
----
-
-## Parte 3 – Frontend (React)
-
-O frontend foi desenvolvido em React e fornece a interface de interação com o usuário.
-
-### Funcionalidades
-
-* Formulário para entrada das características do imóvel
-* Envio dos dados para o backend FastAPI
-* Exibição do preço estimado
-* Formatação numérica no padrão dos Estados Unidos
-
-A formatação é realizada no frontend utilizando toLocaleString com a localidade "en-US".
-
----
-
-## Fluxo do sistema
-
-O usuário preenche o formulário no frontend React.
-Os dados são enviados para o backend FastAPI.
-O backend normaliza os dados de entrada.
-O modelo Keras realiza a predição.
-O valor previsto é desnormalizado.
-O resultado é retornado ao frontend e exibido ao usuário.
-
----
-
-## Objetivo do projeto
-
-Este projeto foi desenvolvido com fins educacionais e demonstrativos, com o objetivo de:
-
-* Demonstrar conhecimento prático em Machine Learning
-* Aplicar redes neurais a um problema de regressão
-* Integrar um modelo de ML a uma API REST
-* Construir uma aplicação full stack funcional
-
-Não se trata de um produto comercial nem de uma ferramenta real de avaliação imobiliária.
-
----
-
-## Tecnologias utilizadas
-
-Backend e Machine Learning:
-
-* Python
-* TensorFlow / Keras
-* Scikit-learn
-* NumPy
-* Joblib
-* FastAPI
-
-Frontend:
-
-* JavaScript
-* React
-
-Outros:
-
-* Dataset do Kaggle
-* API REST
-
----
-
-## Observações finais
-
-O modelo aprende padrões específicos do dataset utilizado. Para uso real em produção, seria necessário:
-
-* Utilizar dados regionais atualizados
-* Incluir variáveis de localização
-* Re-treinar o modelo continuamente
-
----
-
-## Autor
-Bruno Simon
-Projeto full stack com Machine Learning desenvolvido para fins educacionais e demonstração técnica, com foco em redes neurais, integração via API e comunicação entre frontend e backend.
